@@ -13,3 +13,11 @@
 - [ ] Run broad system-menu and multi-genre game compatibility tests.
 - [ ] Add runtime profile loading/editing and user configuration.
 - [ ] Add optional release packaging only after runtime stability.
+
+## Current migration step
+
+- [x] Review D3vilPS4 tested input path and record provenance.
+- [x] Add an input-only PS4 backend that normalizes IME keyboard and mouse reports into `KpInputSnapshot`.
+- [ ] Compile `make ps4-input-check` with the local OpenOrbis / GoldHEN SDK.
+- [ ] Run keyboard/mouse diagnostics on PS4 FW 14.00 / GoldHEN 2.4b18.14.
+- [ ] Port KairoPad transport and Virtual DS4 backend after input tests pass.

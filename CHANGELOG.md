@@ -9,3 +9,15 @@
 - Added profile validation and custom-profile host tests.
 - Clarified that game names and title IDs are compatibility test metadata, never core mapper branches.
 - PS4 input and virtual-pad backends remain unimplemented pending SDK verification.
+
+## [0.2.1-dev] - 2026-12-02
+
+### Added
+- First PS4 input-backend port based on the tested D3vilPS4 IME keyboard and mouse path.
+- Normalized `KpInputSnapshot` output, independent IME/mouse workers, status counters, and stale-key clearing.
+- Compile-only `make ps4-input-check` target; no PRX, system payload, or PKG is built.
+- D3vilPS4 migration notes, ABI caveats, and third-party provenance documentation.
+
+### Notes
+- PS4 SDK compilation and device tests are still pending on the target toolchain.
+- Virtual DS4, transport, Klog owner watcher, and packaging remain deferred.
