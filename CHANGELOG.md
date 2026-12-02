@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.1.0-dev
+## 0.2.0-dev – game-agnostic mapping core
 
-- Created a clean, independent KairoPad repository scaffold.
-- Added platform-independent Warzone-inspired QWERTZ mapping core.
-- Added host-side mapping tests and GitHub Actions workflow.
-- Documented BO3 vs GTA V compatibility investigation.
-- PS4-specific input, IPC, and virtual-pad backends remain unimplemented pending API verification.
+- Replaced the fixed Warzone-only mapper entry point with a validated, data-driven `KpProfile` API.
+- Normalized keyboard snapshots to a 256-bit USB HID Usage Page 0x07 key set.
+- Moved the Warzone-inspired QWERTZ bindings into a separate built-in profile.
+- Added mouse wheel direction bindings and full digital L2/R2 actions.
+- Added profile validation and custom-profile host tests.
+- Clarified that game names and title IDs are compatibility test metadata, never core mapper branches.
+- PS4 input and virtual-pad backends remain unimplemented pending SDK verification.

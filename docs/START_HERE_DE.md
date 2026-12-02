@@ -1,51 +1,32 @@
 # KairoPad – Start hier (Deutsch)
 
-## Was ist jetzt enthalten?
+## Projektziel
 
-Dieser erste Stand ist ein sauberer, unabhängiger Projektstart. Er enthält bereits die plattformunabhängige Warzone-inspirierte QWERTZ-Mapping-Logik und Host-Tests. Der PS4-Gerätezugriff und die virtuelle DS4-Ausgabe kommen erst danach, wenn die konkreten API-Deklarationen im installierten OpenOrbis-/GoldHEN-SDK verifiziert wurden.
+KairoPad soll eine lokal an der PS4 angeschlossene USB-Tastatur und Maus in normale virtuelle DS4-Eingaben umwandeln. Es ist ausdrücklich nicht auf Black Ops III oder GTA V begrenzt. Die Mapping-Engine kennt keine Spiele und keine CUSA-IDs.
 
-## Unter Kali/WSL entpacken
+## Aktueller Stand
 
-1. `KairoPad-0.1.0-dev.zip` aus dem Downloadordner in deinen Arbeitsordner kopieren.
-2. Im Terminal ausführen (Pfad bei Bedarf anpassen):
+- Plattformunabhängiger C11-Mapping-Core.
+- 256-Bit-Tastaturzustand auf Basis von USB-HID-Usage-IDs.
+- Datengetriebenes Warzone-inspiriertes QWERTZ-Profil.
+- Host-Tests für Bewegung, Buttons, Maus, alternative Profile und ungültige Konfigurationen.
+- PS4-USB- und Virtual-DS4-Backends sind noch nicht implementiert.
 
-```bash
-cd "/mnt/c/Users/lenovo AIO/Desktop/ps4shit/alles für maus und key"
-unzip -o "/mnt/c/Users/lenovo AIO/Downloads/KairoPad-0.1.0-dev.zip"
-cd KairoPad
-```
+## Host-Tests
 
-## Ersten Test starten
-
-```bash
+```sh
+make clean
 make test
 ```
 
-Erwartete letzte Zeile:
+Die Tests laufen auf Kali/Linux und benötigen keine PS4-SDK-Dateien.
 
-```text
-KairoPad host tests: all tests passed
-```
+## Profil und QWERTZ
 
-Diese Tests prüfen nur die gemeinsame Mapping-Logik auf dem PC. Sie testen noch keine PS4-Tastatur, PS4-Maus oder virtuelle DS4.
+Das Profil liegt als gut lesbare Referenz in `profiles/warzone_qwertz.json`; die entsprechende C-Konfiguration ist `src/profiles/warzone_qwertz.c`. Der Mapper verwendet HID Keyboard/Keypad Usage IDs (Usage Page 0x07), also physische Tastatur-Usages statt lokalisierter Zeichen. Die JSON-Datei wird momentan noch nicht zur Laufzeit geparst.
 
-## Git-Repository initialisieren
+## Spielkompatibilität
 
-Wenn die Host-Tests erfolgreich sind:
+BO3 und GTA V sind nur erste Vergleichstitel aus dem alten Prototyp. Unser Ziel ist breite Kompatibilität mit PS4-Spielen. Wir testen dieselbe Eingabekette über das Systemmenü sowie verschiedene Shooter, Open-World-, Renn- und RPG-Spiele. Der Core bleibt dabei universell; Abweichungen werden gemessen und dokumentiert.
 
-```bash
-git init -b main
-git add .
-git commit -m "Initial KairoPad development scaffold"
-git status --short --branch
-```
-
-Noch kein `git push`: Zuerst wird lokal entwickelt und die PS4-Backend-Architektur sauber dokumentiert. Vor einem öffentlichen Upload persönliche Logs, lokale Pfade, IP-Adressen und SDK-/Konsolendateien ausschließen.
-
-## Warzone-Profil
-
-Das erste Profil liegt unter `profiles/warzone_qwertz.json`. Es ist ein Startpunkt. Vor dem Spielen müssen Aktionen und Empfindlichkeit pro Titel geprüft und bei Bedarf angepasst werden. `R` und `F` teilen sich vorerst Square, weil die Controller-Aktion kontextabhängig ist.
-
-## BO3 funktioniert, GTA V nicht
-
-Das ist aktuell nur eine Beobachtung aus dem alten D3vilPS4-Prototyp. KairoPad übernimmt keine ungeprüfte Erklärung. Der Testplan misst künftig Eingabe, Mapping, IPC, virtuellen Controller, User-Zuordnung und Spielreaktion getrennt. Damit können wir erkennen, in welcher Schicht sich BO3 und GTA V unterscheiden.
+Siehe `docs/GAME_AGNOSTIC_DESIGN.md` und `docs/COMPATIBILITY_TEST_PLAN.md`.

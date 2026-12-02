@@ -1,33 +1,39 @@
 # Compatibility test plan
 
-Run every test with the same firmware, GoldHEN build, user account, keyboard, mouse, USB port/hub, and profile. Do not change several variables between tests.
+## Goal
 
-## Test order
+Measure whether KairoPad's common input-to-virtual-DS4 pipeline is accepted by a broad range of PS4 software. The test plan is not limited to BO3 or GTA V, and neither title receives special treatment in the mapping core.
 
-1. PS4 home screen: verify device detection and (where appropriate) virtual controller navigation.
-2. Black Ops III: reproduce the previously working behavior.
-3. Grand Theft Auto V: reproduce the failure with the identical key/button sequence.
-4. Repeat each title after a cold launch and after returning from the system menu.
+## Controlled setup
 
-## Required observations
+Record the KairoPad commit/build, PS4 firmware, GoldHEN version, active user, USB keyboard and mouse models, selected profile, title ID/version, and in-game controller settings. Use the same input sequence across titles wherever the game exposes equivalent actions.
 
-| Layer | Observation |
-|---|---|
-| Keyboard backend | Open status, connected state, key-down/up counts |
-| Mouse backend | Open status, button counts, non-zero dx/dy counts |
-| Mapper | Expected logical action and axis values |
-| IPC | Packets sent/received, sequence gaps, validation errors |
-| Virtual pad | Device ID, owner user ID, report return codes, reports/sec |
-| Timeout | Last input timestamp, neutral state after disconnect |
-| Game | Title ID/version, active player/user, whether any DS4 action registers |
+## Layer-by-layer checks
 
-## Minimal repeatable test sequence
+1. USB keyboard and mouse enumerate and open.
+2. Key events normalize to expected USB HID Usage Page 0x07 IDs; mouse buttons/deltas/wheel are correct.
+3. The selected profile is validated and the mapper emits the expected logical DS4 buttons, axes, and triggers.
+4. IPC packets pass validation, sequence handling, and receiver counters.
+5. The virtual DS4 exists and is assigned to the currently logged-in user.
+6. DS4 reports are accepted at the expected cadence; disconnect and timeout return to neutral.
+7. The game responds to controller input with the game’s normal controller settings.
 
-- Press Space once; release.
-- Hold W for two seconds; release.
-- Hold D for two seconds; release.
-- Move mouse horizontally and vertically.
-- Click left mouse, then right mouse, then both.
-- Press Escape once; release.
+## Genre coverage
 
-Record results separately for each title. Do not publish console account identifiers, IP addresses, or raw personal logs in public issues.
+Test, as titles are available, at least one title from each category:
+
+- first-person / third-person shooter;
+- open-world / action-adventure;
+- racing / driving;
+- RPG / action RPG;
+- sports / platform / fighting;
+- system UI (separate baseline).
+
+## Result rules
+
+- `Works`: all required layers pass and core gameplay/menu actions respond consistently.
+- `Partial`: controller is detected but one or more actions or modes fail.
+- `Does not work`: repeatable failure after lower layers have been shown to pass.
+- `Not tested` / `Unknown`: insufficient evidence.
+
+Never attribute a failure to a game until the lower layers are instrumented. Record game-specific observations as test metadata; do not add title-specific branches to `src/core`.

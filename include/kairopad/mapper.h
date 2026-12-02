@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-/* Internal logical DS4 controls. These are NOT OrbisPadData button masks. */
+/* Internal logical DS4 controls; not OrbisPadData masks. */
 typedef enum KpButton {
     KP_BTN_CROSS       = 1u << 0,
     KP_BTN_CIRCLE      = 1u << 1,
@@ -20,14 +20,81 @@ typedef enum KpButton {
     KP_BTN_R3          = 1u << 7,
     KP_BTN_OPTIONS     = 1u << 8,
     KP_BTN_TOUCHPAD    = 1u << 9,
-    KP_BTN_DPAD_UP     = 1u << 10
+    KP_BTN_DPAD_UP     = 1u << 10,
+    KP_BTN_DPAD_DOWN   = 1u << 11,
+    KP_BTN_DPAD_LEFT   = 1u << 12,
+    KP_BTN_DPAD_RIGHT  = 1u << 13
 } KpButton;
 
-typedef struct KpMapperConfig {
-    /* Fixed point Q8: 256 = 1.0x. Tune only after measuring the PS4 mouse path. */
+typedef enum KpBindingSource {
+    KP_BIND_KEYBOARD = 1,
+    KP_BIND_MOUSE_BUTTON,
+    KP_BIND_MOUSE_WHEEL
+} KpBindingSource;
+
+typedef enum KpWheelBinding {
+    KP_WHEEL_ANY = 0,
+    KP_WHEEL_UP = 1,
+    KP_WHEEL_DOWN = 2
+} KpWheelBinding;
+
+/* A binding target is a logical controller action, never a game-specific API. */
+typedef enum KpAction {
+    KP_ACTION_CROSS = 1,
+    KP_ACTION_CIRCLE,
+    KP_ACTION_SQUARE,
+    KP_ACTION_TRIANGLE,
+    KP_ACTION_L1,
+    KP_ACTION_R1,
+    KP_ACTION_L2,
+    KP_ACTION_R2,
+    KP_ACTION_L3,
+    KP_ACTION_R3,
+    KP_ACTION_OPTIONS,
+    KP_ACTION_TOUCHPAD,
+    KP_ACTION_DPAD_UP,
+    KP_ACTION_DPAD_DOWN,
+    KP_ACTION_DPAD_LEFT,
+    KP_ACTION_DPAD_RIGHT
+} KpAction;
+
+#define KP_PROFILE_MAX_BINDINGS 32u
+
+typedef struct KpDigitalBinding {
+    uint8_t source;
+    uint16_t code;
+    uint8_t action;
+} KpDigitalBinding;
+
+typedef struct KpProfile {
+    const char *id;
+    const char *display_name;
+
+    /* Zero disables the corresponding movement direction. */
+    uint16_t move_forward;
+    uint16_t move_backward;
+    uint16_t move_left;
+    uint16_t move_right;
+
+    /* Fixed point Q8: 256 = 1.0x. */
     uint16_t mouse_sensitivity_q8;
     uint8_t invert_mouse_y;
-} KpMapperConfig;
+    uint8_t normalize_diagonal;
+
+    uint8_t binding_count;
+    KpDigitalBinding bindings[KP_PROFILE_MAX_BINDINGS];
+} KpProfile;
+
+typedef enum KpProfileResult {
+    KP_PROFILE_OK = 0,
+    KP_PROFILE_ERROR_NULL,
+    KP_PROFILE_ERROR_MOVEMENT_KEY,
+    KP_PROFILE_ERROR_FLAGS,
+    KP_PROFILE_ERROR_BINDING_COUNT,
+    KP_PROFILE_ERROR_BINDING_SOURCE,
+    KP_PROFILE_ERROR_BINDING_CODE,
+    KP_PROFILE_ERROR_BINDING_ACTION
+} KpProfileResult;
 
 typedef struct KpOutputState {
     uint32_t buttons;
@@ -39,10 +106,10 @@ typedef struct KpOutputState {
     uint8_t r2;
 } KpOutputState;
 
-void kp_mapper_default_config(KpMapperConfig *config);
-void kp_map_warzone_qwertz(const KpInputSnapshot *input,
-                           const KpMapperConfig *config,
-                           KpOutputState *output);
+KpProfileResult kp_profile_validate(const KpProfile *profile);
+KpProfileResult kp_mapper_map(const KpInputSnapshot *input,
+                              const KpProfile *profile,
+                              KpOutputState *output);
 
 #ifdef __cplusplus
 }

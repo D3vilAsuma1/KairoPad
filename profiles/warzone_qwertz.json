@@ -1,27 +1,43 @@
 {
+  "schema_version": 2,
   "profile": "warzone_qwertz",
   "display_name": "Warzone-inspired (German QWERTZ)",
-  "profile_version": 1,
-  "notes": "Initial proposed layout. Verify the game's own control scheme and adjust bindings per title.",
-  "movement": { "forward": "W", "left": "A", "backward": "S", "right": "D" },
-  "aim": { "source": "mouse_delta", "invert_y": false, "sensitivity_q8": 512 },
-  "bindings": {
-    "mouse_left": "R2_fire",
-    "mouse_right": "L2_ads",
-    "space": "Cross_jump_mantle",
-    "left_shift": "L3_tactical_sprint",
-    "C": "Circle_crouch_slide",
-    "left_ctrl": "Circle_prone_context",
-    "R": "Square_reload",
-    "F": "Square_interact_context",
-    "Q": "L1_tactical_equipment",
-    "G": "R1_lethal_equipment",
-    "E": "R3_melee",
-    "1": "Triangle_weapon_or_equipment",
-    "2": "Triangle_weapon_or_equipment",
-    "mouse_wheel": "Triangle_weapon_cycle",
-    "mouse_middle": "Dpad_up_ping",
-    "M": "Touchpad_map",
-    "escape": "Options_pause"
-  }
+  "scope": "universal_controller_mapping_preset",
+  "notes": [
+    "This is a configurable keyboard/mouse-to-DS4 preset, not a game-specific backend.",
+    "The mapper emits standard logical DS4 controls. A game must accept and use those controls.",
+    "Key values are USB HID Keyboard/Keypad Usage Page 0x07 physical usages, not localized text characters.",
+    "The JSON file is a human-readable reference; the current host build uses the equivalent compiled profile in src/profiles/warzone_qwertz.c."
+  ],
+  "movement": {
+    "forward_hid": "0x1A",
+    "left_hid": "0x04",
+    "backward_hid": "0x16",
+    "right_hid": "0x07",
+    "diagonal_normalization": true
+  },
+  "aim": {
+    "source": "mouse_delta",
+    "invert_y": false,
+    "sensitivity_q8": 512
+  },
+  "bindings": [
+    { "source": "keyboard", "hid": "0x2C", "action": "cross" },
+    { "source": "keyboard", "hid": "0xE1", "action": "l3" },
+    { "source": "keyboard", "hid": "0x06", "action": "circle" },
+    { "source": "keyboard", "hid": "0xE0", "action": "circle" },
+    { "source": "keyboard", "hid": "0x15", "action": "square" },
+    { "source": "keyboard", "hid": "0x09", "action": "square" },
+    { "source": "keyboard", "hid": "0x14", "action": "l1" },
+    { "source": "keyboard", "hid": "0x0A", "action": "r1" },
+    { "source": "keyboard", "hid": "0x08", "action": "r3" },
+    { "source": "keyboard", "hid": "0x1E", "action": "triangle" },
+    { "source": "keyboard", "hid": "0x1F", "action": "triangle" },
+    { "source": "keyboard", "hid": "0x10", "action": "touchpad" },
+    { "source": "keyboard", "hid": "0x29", "action": "options" },
+    { "source": "mouse_button", "button": "left", "action": "r2" },
+    { "source": "mouse_button", "button": "right", "action": "l2" },
+    { "source": "mouse_button", "button": "middle", "action": "dpad_up" },
+    { "source": "mouse_wheel", "direction": "any", "action": "triangle" }
+  ]
 }
