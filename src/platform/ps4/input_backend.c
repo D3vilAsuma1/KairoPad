@@ -12,7 +12,6 @@
  */
 #include "kairopad/platform/ps4/input_backend.h"
 
-#include <Common.h>
 #include <orbis/Sysmodule.h>
 #include <orbis/libkernel.h>
 
