@@ -1,0 +1,27 @@
+{
+  "profile": "warzone_qwertz",
+  "display_name": "Warzone-inspired (German QWERTZ)",
+  "profile_version": 1,
+  "notes": "Initial proposed layout. Verify the game's own control scheme and adjust bindings per title.",
+  "movement": { "forward": "W", "left": "A", "backward": "S", "right": "D" },
+  "aim": { "source": "mouse_delta", "invert_y": false, "sensitivity_q8": 512 },
+  "bindings": {
+    "mouse_left": "R2_fire",
+    "mouse_right": "L2_ads",
+    "space": "Cross_jump_mantle",
+    "left_shift": "L3_tactical_sprint",
+    "C": "Circle_crouch_slide",
+    "left_ctrl": "Circle_prone_context",
+    "R": "Square_reload",
+    "F": "Square_interact_context",
+    "Q": "L1_tactical_equipment",
+    "G": "R1_lethal_equipment",
+    "E": "R3_melee",
+    "1": "Triangle_weapon_or_equipment",
+    "2": "Triangle_weapon_or_equipment",
+    "mouse_wheel": "Triangle_weapon_cycle",
+    "mouse_middle": "Dpad_up_ping",
+    "M": "Touchpad_map",
+    "escape": "Options_pause"
+  }
+}
