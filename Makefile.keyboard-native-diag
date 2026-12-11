@@ -1,0 +1,35 @@
+# Optional secondary makefile for the isolated libSceKeyboard test.
+# Use alongside the project's main Makefile:
+#   make -f Makefile -f Makefile.keyboard-native-diag ps4-keyboard-native-diag
+
+PS4_PLUGIN_LOG_FLAGS ?= -D__USE_KLOG__
+PS4_PLUGIN_INCLUDE_FLAGS ?= -I"$(GOLDHEN_SDK)/include"
+
+PS4_NATIVE_KBD_OBJ := $(PS4_BUILD_DIR)/keyboard_native_diag.o
+PS4_NATIVE_KBD_ELF := $(PS4_BUILD_DIR)/KairoPad_KeyboardNativeDiag.elf
+PS4_NATIVE_KBD_OELF := $(PS4_BUILD_DIR)/KairoPad_KeyboardNativeDiag.oelf
+PS4_NATIVE_KBD_PRX := $(PS4_BUILD_DIR)/KairoPad_KeyboardNativeDiag.prx
+
+.PHONY: ps4-keyboard-native-diag ps4-keyboard-native-diag-clean
+
+$(PS4_NATIVE_KBD_OBJ): src/platform/ps4/keyboard_native_diag.c include/kairopad/user_select.h include/kairopad/mapper.h include/kairopad/platform/ps4/log.h Makefile.keyboard-native-diag | $(PS4_BUILD_DIR)
+	@test -f "$(GOLDHEN_SDK)/include/Utilities.h" || (echo "Missing GoldHEN Utilities.h: $(GOLDHEN_SDK)/include/Utilities.h"; exit 1)
+	@test -f "$(PS4_TOOLCHAIN)/include/orbis/_types/keyboard.h" || (echo "Missing OpenOrbis keyboard type header"; exit 1)
+	$(PS4_CC) --target=x86_64-pc-freebsd12-elf -D_GNU_SOURCE $(PS4_PLUGIN_LOG_FLAGS) $(PS4_PLUGIN_INCLUDE_FLAGS) -fvisibility=hidden -fPIC -mstackrealign -funwind-tables -Wall -Wextra -Wpedantic -Werror -O2 -std=c11 -c -isysroot "$(PS4_TOOLCHAIN)" -isystem "$(PS4_TOOLCHAIN)/include" -Iinclude -o "$@" "$<"
+
+$(PS4_NATIVE_KBD_ELF): $(PS4_CRT_OBJ) $(PS4_NATIVE_KBD_OBJ)
+	@test -f "$(PS4_TOOLCHAIN)/link.x" || (echo "Missing OpenOrbis linker script"; exit 1)
+	@test -f "$(PS4_TOOLCHAIN)/lib/libSceLibcInternal.so" || (echo "Missing libSceLibcInternal"; exit 1)
+	@test -f "$(PS4_TOOLCHAIN)/lib/libkernel.so" || (echo "Missing libkernel"; exit 1)
+	@test -f "$(PS4_TOOLCHAIN)/lib/libSceSysmodule.so" || (echo "Missing libSceSysmodule"; exit 1)
+	$(PS4_LD) -m elf_x86_64 -pie --export-dynamic --script "$(PS4_TOOLCHAIN)/link.x" -e _init --eh-frame-hdr -L"$(PS4_TOOLCHAIN)/lib" $(PS4_CRT_OBJ) $(PS4_NATIVE_KBD_OBJ) -lSceLibcInternal -lkernel -lSceSysmodule -o "$@"
+
+$(PS4_NATIVE_KBD_PRX): $(PS4_NATIVE_KBD_ELF)
+	@test -x "$(PS4_CREATE_FSELF)" || (echo "Missing create-fself: $(PS4_CREATE_FSELF)"; exit 1)
+	$(PS4_CREATE_FSELF) -in="$<" -out="$(PS4_NATIVE_KBD_OELF)" -lib="$@" --paid 0x3800000000000011
+
+ps4-keyboard-native-diag: $(PS4_NATIVE_KBD_PRX)
+	@echo "KairoPad native keyboard diagnostic PRX created: $(PS4_NATIVE_KBD_PRX)"
+
+ps4-keyboard-native-diag-clean:
+	rm -f "$(PS4_NATIVE_KBD_OBJ)" "$(PS4_NATIVE_KBD_ELF)" "$(PS4_NATIVE_KBD_OELF)" "$(PS4_NATIVE_KBD_PRX)"

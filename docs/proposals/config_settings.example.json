@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "update_channel": "beta",
+  "check_updates_on_start": true,
+  "check_updates_periodically": false,
+  "community_profiles_enabled": true,
+  "telemetry": {
+    "enabled": false,
+    "prompt_for_unknown_games": true
+  }
+}

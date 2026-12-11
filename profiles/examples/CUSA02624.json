@@ -1,0 +1,42 @@
+{
+  "schema_version": 3,
+  "profile": "cusa02624_qwertz_example",
+  "display_name": "CUSA02624 – QWERTZ example profile",
+  "game": {
+    "game_id": "CUSA02624",
+    "title_id": "CUSA02624",
+    "app_id": "0x6000190c",
+    "game_name": "Example title profile (verify exact game/version before publishing)"
+  },
+  "movement": {
+    "forward_hid": "0x1A",
+    "left_hid": "0x04",
+    "backward_hid": "0x16",
+    "right_hid": "0x07",
+    "diagonal_normalization": true
+  },
+  "aim": {
+    "source": "mouse_delta",
+    "invert_y": false,
+    "sensitivity_q8": 1048576
+  },
+  "bindings": [
+    { "source": "keyboard", "hid": "0x2C", "action": "cross" },
+    { "source": "keyboard", "hid": "0xE1", "action": "l3" },
+    { "source": "keyboard", "hid": "0x06", "action": "circle" },
+    { "source": "keyboard", "hid": "0xE0", "action": "circle" },
+    { "source": "keyboard", "hid": "0x15", "action": "square" },
+    { "source": "keyboard", "hid": "0x09", "action": "square" },
+    { "source": "keyboard", "hid": "0x14", "action": "l1" },
+    { "source": "keyboard", "hid": "0x0A", "action": "r1" },
+    { "source": "keyboard", "hid": "0x08", "action": "r3" },
+    { "source": "keyboard", "hid": "0x1E", "action": "triangle" },
+    { "source": "keyboard", "hid": "0x1F", "action": "triangle" },
+    { "source": "keyboard", "hid": "0x10", "action": "touchpad" },
+    { "source": "keyboard", "hid": "0x29", "action": "options" },
+    { "source": "mouse_button", "button": "left", "action": "r2" },
+    { "source": "mouse_button", "button": "right", "action": "l2" },
+    { "source": "mouse_button", "button": "middle", "action": "dpad_up" },
+    { "source": "mouse_wheel", "direction": "any", "action": "triangle" }
+  ]
+}

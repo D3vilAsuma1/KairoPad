@@ -1,32 +1,32 @@
 /*
  * KairoPad PS4 input backend.
  *
- * Migration source: the working, device-only parts of D3vilPS4/src/input/input.c.
- * The detour, memory-protection, kernel-fingerprinting and native libSceKeyboard
- * diagnostic paths are intentionally not included here.
- *
- * The IME event ABI below is a community-reconstructed layout that was tested
- * by the D3vilPS4 prototype on PS4 FW 14.00 / GoldHEN 2.4b18.14. It is not a
- * Sony-published ABI. Keep the size/offset assertions and re-validate on other
- * firmware versions before claiming support.
+ * PS4 input backend using the hardware-tested libSceKeyboard and libSceMouse
+ * paths. Keyboard ABI and call signatures match the isolated NativeKeyboardDiag
+ * test on PS4 FW 14.00 / GoldHEN 2.4b18.14. Re-validate on other firmware before
+ * claiming support. Mouse handling is intentionally preserved unchanged.
  */
 #include "kairopad/platform/ps4/input_backend.h"
+#include "kairopad/user_select.h"
 
 #include <orbis/Sysmodule.h>
 #include <orbis/libkernel.h>
+#include <orbis/_types/keyboard.h>
 
 #include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include "kairopad/platform/ps4/log.h"
 
-#define KP_PS4_IME_SYSMODULE_ID       0x0095u
-#define KP_PS4_MOUSE_POLL_US          5000u
-#define KP_PS4_IME_POLL_US            10000u
-#define KP_PS4_STALE_POLLS            25u
-#define KP_PS4_MOUSE_BUTTON_MASK      0x07u
+#define KP_PS4_MOUSE_POLL_US            5000u
+#define KP_PS4_KEYBOARD_POLL_US         10000u
+#define KP_PS4_KEYBOARD_STALE_POLLS     25u
+#define KP_PS4_MOUSE_BUTTON_MASK        0x07u
 #define KP_PS4_USER_ALREADY_INITIALIZED 0x80960003u
+#define KP_PS4_HID_MODIFIER_BASE        0xE0u
+#define KP_PS4_KEYBOARD_MAX_KEYS        32u
 
 /* D3vilPS4-validated libSceMouse read record (40 bytes). */
 typedef struct KpPs4MouseData {
@@ -48,46 +48,10 @@ _Static_assert(offsetof(KpPs4MouseData, x) == 0x10, "mouse X offset mismatch");
 _Static_assert(offsetof(KpPs4MouseData, y) == 0x14, "mouse Y offset mismatch");
 _Static_assert(offsetof(KpPs4MouseData, wheel) == 0x18, "mouse wheel offset mismatch");
 
-/* Reconstructed libSceIme event ABI copied from the tested D3vilPS4 path. */
-typedef struct KpImeEvent KpImeEvent;
-typedef void (*KpImeEventHandler)(void *arg, const KpImeEvent *event);
-
-typedef struct KpImeKeyboardParam {
-    uint32_t option;
-    int8_t reserved1[4];
-    void *arg;
-    KpImeEventHandler handler;
-    int8_t reserved2[8];
-} KpImeKeyboardParam;
-
-typedef struct KpImeKeycodeData {
-    uint16_t keycode;
-    uint16_t character;
-    uint32_t status;
-    uint8_t reserved[56];
-} KpImeKeycodeData;
-
-typedef union KpImeEventParam {
-    uint64_t alignment;
-    KpImeKeycodeData keycode;
-    uint8_t reserved[64];
-} KpImeEventParam;
-
-struct KpImeEvent {
-    uint32_t id;
-    KpImeEventParam param;
-};
-
-_Static_assert(sizeof(KpImeKeyboardParam) == 32, "IME keyboard parameter size mismatch");
-_Static_assert(offsetof(KpImeKeyboardParam, arg) == 8, "IME keyboard arg offset mismatch");
-_Static_assert(offsetof(KpImeKeyboardParam, handler) == 16, "IME keyboard handler offset mismatch");
-_Static_assert(sizeof(KpImeEventParam) == 64, "IME event payload size mismatch");
-_Static_assert(offsetof(KpImeEvent, param) == 8, "IME event payload offset mismatch");
-_Static_assert(sizeof(KpImeEvent) == 72, "IME event size mismatch");
-
-/* Dynamic system-module entry points. Signatures match the D3vilPS4 test. */
+/* Dynamic UserService and mouse entry points retained from the proven path. */
 typedef int32_t (*KpUserInitFn)(void *);
 typedef int32_t (*KpUserInitialFn)(int32_t *);
+typedef int32_t (*KpUserForegroundFn)(int32_t *);
 typedef int32_t (*KpUserTerminateFn)(void);
 typedef int32_t (*KpUserLoginListFn)(void *);
 
@@ -96,9 +60,19 @@ typedef int32_t (*KpMouseOpenFn)(int32_t, int32_t, int32_t, void *);
 typedef int32_t (*KpMouseReadFn)(int32_t, KpPs4MouseData *, int32_t);
 typedef int32_t (*KpMouseCloseFn)(int32_t);
 
-typedef int32_t (*KpImeOpenFn)(int32_t, const KpImeKeyboardParam *);
-typedef int32_t (*KpImeUpdateFn)(KpImeEventHandler);
-typedef void (*KpImeCloseFn)(int32_t);
+/* Native keyboard entry points; signatures are the ones used by the passing
+ * isolated KeyboardNativeDiag test. */
+typedef int32_t (*KpKeyboardInitFn)(void);
+typedef int32_t (*KpKeyboardOpenFn)(int32_t, int32_t, int32_t, const void *);
+typedef int32_t (*KpKeyboardReadStateFn)(int32_t, OrbisKeyboardData *);
+typedef int32_t (*KpKeyboardCloseFn)(int32_t);
+
+_Static_assert(sizeof(OrbisKeyboardData) == 96u, "unexpected keyboard data size");
+_Static_assert(offsetof(OrbisKeyboardData, unk1) == 16u, "unexpected keyboard unk1 offset");
+_Static_assert(offsetof(OrbisKeyboardData, nkeys) == 20u, "unexpected keyboard nkeys offset");
+_Static_assert(offsetof(OrbisKeyboardData, locks) == 24u, "unexpected keyboard locks offset");
+_Static_assert(offsetof(OrbisKeyboardData, mods) == 28u, "unexpected keyboard mods offset");
+_Static_assert(offsetof(OrbisKeyboardData, keycodes) == 32u, "unexpected keyboard keycodes offset");
 
 typedef struct KpUserLoginList {
     int32_t user_id[4];
@@ -111,22 +85,21 @@ static KpUserTerminateFn g_user_terminate;
 
 static int32_t g_user_module = -1;
 static int32_t g_mouse_module = -1;
-static int32_t g_ime_module = -1;
+static int32_t g_keyboard_module = -1;
 static int32_t g_mouse_handle = -1;
+static int32_t g_keyboard_handle = -1;
 
 static KpMouseReadFn g_mouse_read;
 static KpMouseCloseFn g_mouse_close;
-static KpImeOpenFn g_ime_open;
-static KpImeUpdateFn g_ime_update;
-static KpImeCloseFn g_ime_close;
-static int g_ime_opened;
+static KpKeyboardReadStateFn g_keyboard_read_state;
+static KpKeyboardCloseFn g_keyboard_close;
 
 static OrbisPthread g_mouse_thread;
-static OrbisPthread g_ime_thread;
+static OrbisPthread g_keyboard_thread;
 static int g_mouse_thread_created;
-static int g_ime_thread_created;
+static int g_keyboard_thread_created;
 static int g_mouse_thread_stop = 1;
-static int g_ime_thread_stop = 1;
+static int g_keyboard_thread_stop = 1;
 
 static uint64_t g_key_bits[KP_KEY_WORD_COUNT];
 static uint32_t g_mouse_buttons;
@@ -135,16 +108,17 @@ static int32_t g_mouse_pending_y;
 static int32_t g_mouse_pending_wheel;
 static uint32_t g_keyboard_connected;
 static uint32_t g_mouse_connected;
-static uint32_t g_ime_raw_modifiers;
-static uint32_t g_ime_event_count;
-static uint32_t g_ime_update_sequence;
+static uint32_t g_keyboard_raw_modifiers;
+static uint32_t g_keyboard_read_sequence;
+static uint32_t g_keyboard_read_count;
+static uint32_t g_keyboard_read_error_count;
+static int32_t g_keyboard_last_read_rc;
+static uint32_t g_keyboard_stale;
+static uint32_t g_keyboard_last_seen_sequence;
+static uint32_t g_keyboard_stale_polls;
 static uint32_t g_mouse_record_count;
 static uint32_t g_mouse_read_error_count;
 static int32_t g_mouse_last_read_rc;
-static int32_t g_ime_last_update_rc;
-static uint32_t g_ime_stale;
-static uint32_t g_ime_last_seen_sequence;
-static uint32_t g_ime_stale_polls;
 
 static KpPs4InputStatus g_status;
 
@@ -171,7 +145,7 @@ static void kp_clear_keys(void)
     uint32_t i;
     for (i = 0; i < KP_KEY_WORD_COUNT; ++i)
         __atomic_store_n(&g_key_bits[i], 0u, __ATOMIC_RELEASE);
-    __atomic_store_n(&g_ime_raw_modifiers, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_raw_modifiers, 0u, __ATOMIC_RELEASE);
 }
 
 static int32_t kp_try_load_sprx(const char *path)
@@ -221,15 +195,24 @@ static int32_t kp_get_initial_user(int32_t *user_id)
 {
     KpUserInitFn initialize = NULL;
     KpUserInitialFn get_initial = NULL;
+    KpUserForegroundFn get_foreground = NULL;
     KpUserLoginListFn get_login_list = NULL;
+    KpUserLoginList list;
     void *address = NULL;
     uint32_t priority = 0x2BCu;
     int32_t init_rc;
-    int32_t user_rc;
+    int32_t foreground_user = -1;
+    int32_t initial_user = -1;
+    int32_t foreground_rc = -1;
+    int32_t initial_rc = -1;
+    int32_t login_rc = -1;
+    int auto_accept = 0;
+    KpUserSelectionResult selection;
 
     if (user_id == NULL)
         return -1;
     *user_id = -1;
+    memset(&list, 0xFF, sizeof(list));
 
     (void)sceSysmoduleLoadModuleInternal(ORBIS_SYSMODULE_INTERNAL_USER_SERVICE);
     g_user_module = kp_load_sprx("libSceUserService.sprx");
@@ -241,9 +224,16 @@ static int32_t kp_get_initial_user(int32_t *user_id)
     initialize = (KpUserInitFn)address;
 
     address = NULL;
-    if (kp_resolve(g_user_module, "sceUserServiceGetInitialUser", &address) != 0)
-        return -1;
-    get_initial = (KpUserInitialFn)address;
+    if (kp_resolve(g_user_module, "sceUserServiceGetInitialUser", &address) == 0)
+        get_initial = (KpUserInitialFn)address;
+
+    address = NULL;
+    if (kp_resolve(g_user_module, "sceUserServiceGetForegroundUser", &address) == 0)
+        get_foreground = (KpUserForegroundFn)address;
+
+    address = NULL;
+    if (kp_resolve(g_user_module, "sceUserServiceGetLoginUserIdList", &address) == 0)
+        get_login_list = (KpUserLoginListFn)address;
 
     address = NULL;
     if (kp_resolve(g_user_module, "sceUserServiceTerminate", &address) == 0)
@@ -257,149 +247,248 @@ static int32_t kp_get_initial_user(int32_t *user_id)
     if (init_rc == 0 && g_user_terminate != NULL)
         g_user_service_owned = 1;
 
-    user_rc = get_initial(user_id);
+    /* Foreground user is the best match for the currently active shell/game
+     * account. Initial user remains a fallback for a single/primary account. */
+    if (get_foreground != NULL)
+        foreground_rc = get_foreground(&foreground_user);
+    if (get_initial != NULL)
+        initial_rc = get_initial(&initial_user);
+    if (get_login_list != NULL)
+        login_rc = get_login_list(&list);
 
-    /* D3vilPS4 observed that a login-list fallback helps when initial-user
-     * lookup returns no user even though a PS4 account is logged in. */
-    address = NULL;
-    if (kp_resolve(g_user_module, "sceUserServiceGetLoginUserIdList", &address) == 0)
-        get_login_list = (KpUserLoginListFn)address;
+    final_printf("[KairoPad][USER] Plugin GetForegroundUser rc=0x%08x user=0x%08x\n",
+           (unsigned int)foreground_rc, (unsigned int)foreground_user);
+    final_printf("[KairoPad][USER] Plugin GetInitialUser rc=0x%08x user=0x%08x\n",
+           (unsigned int)initial_rc, (unsigned int)initial_user);
 
-    if ((*user_id < 0 || user_rc != 0) && get_login_list != NULL) {
-        KpUserLoginList list;
-        int32_t list_rc;
-        int32_t i;
-        memset(&list, 0xFF, sizeof(list));
-        list_rc = get_login_list(&list);
-        if (list_rc == 0) {
-            for (i = 0; i < 4; ++i) {
-                if (list.user_id[i] >= 0) {
-                    *user_id = list.user_id[i];
-                    user_rc = 0;
-                    break;
-                }
-            }
+    if (login_rc == 0) {
+        selection = kp_user_selection_resolve(
+            foreground_rc == 0 ? foreground_user : -1,
+            initial_rc == 0 ? initial_user : -1,
+            list.user_id, user_id, &auto_accept);
+        final_printf("[KairoPad][USER] Plugin login IDs:");
+        for (uint32_t i = 0; i < KP_USER_LOGIN_LIST_COUNT; ++i)
+            final_printf(" %08x", (unsigned int)list.user_id[i]);
+        final_printf("\n");
+        if (selection == KP_USER_SELECTION_SELECTED) {
+            final_printf("[KairoPad][USER] Plugin input user selected=0x%08x (foreground-first).\n",
+                   (unsigned int)*user_id);
+            return 0;
         }
+        if (selection == KP_USER_SELECTION_AMBIGUOUS) {
+            final_printf("[KairoPad][USER] Multiple login users but no verified foreground/initial user; refusing to choose the first account.\n");
+            return -1;
+        }
+        final_printf("[KairoPad][USER] No signed-in human account; keyboard/mouse input backend cannot open for a user yet.\n");
+        return -1;
     }
 
-    return user_rc;
-}
-
-static void kp_ime_event_handler(void *arg, const KpImeEvent *event)
-{
-    uint16_t keycode;
-    uint32_t status;
-    uint64_t mask;
-    uint32_t word;
-
-    (void)arg;
-    if (event == NULL)
-        return;
-
-    __atomic_add_fetch(&g_ime_event_count, 1u, __ATOMIC_RELAXED);
-
-    switch (event->id) {
-    case 256u: /* keyboard open */
-        break;
-    case 257u: /* key down */
-    case 258u: /* key up */
-    case 259u: /* key repeat */
-        keycode = event->param.keycode.keycode;
-        status = event->param.keycode.status;
-        __atomic_store_n(&g_ime_raw_modifiers, status, __ATOMIC_RELEASE);
-        if (keycode == 0u || keycode >= KP_HID_USAGE_COUNT)
-            break;
-        word = (uint32_t)keycode >> 6;
-        mask = UINT64_C(1) << (keycode & 63u);
-        if (event->id == 258u)
-            __atomic_fetch_and(&g_key_bits[word], ~mask, __ATOMIC_ACQ_REL);
-        else
-            __atomic_fetch_or(&g_key_bits[word], mask, __ATOMIC_ACQ_REL);
-        if (event->id == 257u || event->id == 259u)
-            __atomic_store_n(&g_keyboard_connected, 1u, __ATOMIC_RELEASE);
-        break;
-    case 260u: /* keyboard connected */
-        __atomic_store_n(&g_keyboard_connected, 1u, __ATOMIC_RELEASE);
-        break;
-    case 261u: /* keyboard disconnected */
-    case 262u: /* keyboard aborted */
-        __atomic_store_n(&g_keyboard_connected, 0u, __ATOMIC_RELEASE);
-        kp_clear_keys();
-        break;
-    default:
-        break;
+    /* If the login-list export is unavailable on a firmware build, use only
+     * a valid explicit UserService foreground/initial result; never invent ID. */
+    if (foreground_rc == 0 && kp_user_id_is_human(foreground_user)) {
+        *user_id = foreground_user;
+        final_printf("[KairoPad][USER] Login list unavailable; using explicit foreground user=0x%08x.\n",
+               (unsigned int)*user_id);
+        return 0;
     }
+    if (initial_rc == 0 && kp_user_id_is_human(initial_user)) {
+        *user_id = initial_user;
+        final_printf("[KairoPad][USER] Login list unavailable; using explicit initial user=0x%08x.\n",
+               (unsigned int)*user_id);
+        return 0;
+    }
+
+    final_printf("[KairoPad][USER] UserService could not identify a signed-in human account; refusing to guess.\n");
+    return login_rc != -1 ? login_rc : -1;
 }
 
-static void *kp_ime_worker(void *arg)
+/* Build a complete HID bitmap from one libSceKeyboard state report. */
+static void kp_native_keyboard_store_state(const OrbisKeyboardData *data)
 {
+    uint64_t next_bits[KP_KEY_WORD_COUNT];
+    int32_t count;
+    uint32_t i;
+    uint32_t modifiers;
+
+    memset(next_bits, 0, sizeof(next_bits));
+    count = data->nkeys;
+    if (count < 0)
+        count = 0;
+    if (count > (int32_t)KP_PS4_KEYBOARD_MAX_KEYS)
+        count = (int32_t)KP_PS4_KEYBOARD_MAX_KEYS;
+
+    /* keycodes[] contains USB HID Usage IDs. Empty entries are zero; nkeys
+     * may still be one on an idle report, as observed on the test console. */
+    for (i = 0; i < (uint32_t)count; ++i) {
+        uint32_t usage = (uint32_t)data->keycodes[i];
+        uint32_t word;
+        if (usage == 0u || usage >= KP_HID_USAGE_COUNT)
+            continue;
+        word = usage >> 6;
+        if (word < KP_KEY_WORD_COUNT)
+            next_bits[word] |= UINT64_C(1) << (usage & 63u);
+    }
+
+    /* OrbisKeyboardData.mods is treated as the USB HID 8-bit modifier bitmap:
+     * bits 0..7 map to usages 0xE0..0xE7 (L/R Ctrl, Shift, Alt, GUI). */
+    modifiers = data->mods & 0xFFu;
+    for (i = 0; i < 8u; ++i) {
+        uint32_t usage = KP_PS4_HID_MODIFIER_BASE + i;
+        uint32_t word;
+        if ((modifiers & (1u << i)) == 0u || usage >= KP_HID_USAGE_COUNT)
+            continue;
+        word = usage >> 6;
+        if (word < KP_KEY_WORD_COUNT)
+            next_bits[word] |= UINT64_C(1) << (usage & 63u);
+    }
+
+    for (i = 0; i < KP_KEY_WORD_COUNT; ++i)
+        __atomic_store_n(&g_key_bits[i], next_bits[i], __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_raw_modifiers, modifiers, __ATOMIC_RELEASE);
+}
+
+static void *kp_keyboard_worker(void *arg)
+{
+    uint32_t consecutive_errors = 0u;
     (void)arg;
-    while (__atomic_load_n(&g_ime_thread_stop, __ATOMIC_ACQUIRE) == 0) {
+
+    final_printf("[KairoPad][NativeKeyboard] polling started (100 Hz).\n");
+    while (__atomic_load_n(&g_keyboard_thread_stop, __ATOMIC_ACQUIRE) == 0) {
+        OrbisKeyboardData data;
         int32_t rc;
-        if (g_ime_update == NULL || !g_ime_opened)
+
+        memset(&data, 0, sizeof(data));
+        if (g_keyboard_read_state == NULL || g_keyboard_handle < 0)
             break;
-        rc = g_ime_update(kp_ime_event_handler);
-        __atomic_store_n(&g_ime_last_update_rc, rc, __ATOMIC_RELEASE);
-        __atomic_add_fetch(&g_ime_update_sequence, 1u, __ATOMIC_RELEASE);
-        sceKernelUsleep(KP_PS4_IME_POLL_US);
+
+        rc = g_keyboard_read_state(g_keyboard_handle, &data);
+        __atomic_store_n(&g_keyboard_last_read_rc, rc, __ATOMIC_RELEASE);
+        if (rc == 0) {
+            consecutive_errors = 0u;
+            kp_native_keyboard_store_state(&data);
+            __atomic_store_n(&g_keyboard_connected, 1u, __ATOMIC_RELEASE);
+            __atomic_store_n(&g_keyboard_stale, 0u, __ATOMIC_RELEASE);
+            __atomic_add_fetch(&g_keyboard_read_count, 1u, __ATOMIC_RELAXED);
+            __atomic_add_fetch(&g_keyboard_read_sequence, 1u, __ATOMIC_RELEASE);
+        } else {
+            uint32_t errors = __atomic_add_fetch(
+                &g_keyboard_read_error_count, 1u, __ATOMIC_RELAXED);
+            ++consecutive_errors;
+            if (errors <= 5u || (errors % 100u) == 0u) {
+                final_printf("[KairoPad][NativeKeyboard] sceKeyboardReadState "
+                             "rc=0x%08x errors=%u\n",
+                             (unsigned int)rc, (unsigned int)errors);
+            }
+            /* Do not discard a held key after one transient error. The main
+             * poll loop clears the state after the bounded stale timeout. */
+            if (consecutive_errors == KP_PS4_KEYBOARD_STALE_POLLS)
+                final_printf("[KairoPad][NativeKeyboard] read stream stalled; "
+                             "waiting for recovery.\n");
+        }
+
+        sceKernelUsleep(KP_PS4_KEYBOARD_POLL_US);
     }
+
+    final_printf("[KairoPad][NativeKeyboard] polling stopped; reads=%u errors=%u\n",
+                 (unsigned int)__atomic_load_n(&g_keyboard_read_count, __ATOMIC_ACQUIRE),
+                 (unsigned int)__atomic_load_n(&g_keyboard_read_error_count, __ATOMIC_ACQUIRE));
     return NULL;
 }
 
-static int32_t kp_start_ime_worker(void)
+static int32_t kp_start_keyboard_worker(void)
 {
     int32_t rc;
-    if (g_ime_thread_created || g_ime_update == NULL || !g_ime_opened)
+    if (g_keyboard_thread_created || g_keyboard_read_state == NULL ||
+        g_keyboard_handle < 0)
         return -1;
-    __atomic_store_n(&g_ime_thread_stop, 0, __ATOMIC_RELEASE);
-    rc = scePthreadCreate(&g_ime_thread, NULL, kp_ime_worker, NULL,
-                          "KairoPadIME");
+    __atomic_store_n(&g_keyboard_thread_stop, 0, __ATOMIC_RELEASE);
+    rc = scePthreadCreate(&g_keyboard_thread, NULL, kp_keyboard_worker, NULL,
+                          "KairoPadKeyboard");
     if (rc == 0)
-        g_ime_thread_created = 1;
+        g_keyboard_thread_created = 1;
     else
-        __atomic_store_n(&g_ime_thread_stop, 1, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_keyboard_thread_stop, 1, __ATOMIC_RELEASE);
     return rc;
 }
 
-static void kp_init_ime(void)
+static void kp_init_keyboard(void)
 {
     void *address = NULL;
-    KpImeKeyboardParam param;
+    KpKeyboardInitFn keyboard_init = NULL;
+    KpKeyboardOpenFn keyboard_open = NULL;
     uint32_t sys_rc;
+    int32_t rc;
 
-    sys_rc = sceSysmoduleLoadModule((enum OrbisSysModule)KP_PS4_IME_SYSMODULE_ID);
-    g_status.ime_sysmodule_rc = (int32_t)sys_rc;
+    sys_rc = sceSysmoduleLoadModule(ORBIS_SYSMODULE_KEYBOARD);
+    g_status.keyboard_sysmodule_rc = (int32_t)sys_rc;
+    final_printf("[KairoPad][NativeKeyboard] sceSysmoduleLoadModule(KEYBOARD=0x0106)="
+                 "0x%08x\n", (unsigned int)sys_rc);
 
-    g_ime_module = kp_load_sprx("libSceIme.sprx");
-    g_status.ime_module_rc = g_ime_module;
-    if (g_ime_module < 0)
+    g_keyboard_module = kp_load_sprx("libSceKeyboard.sprx");
+    g_status.keyboard_module_rc = g_keyboard_module;
+    if (g_keyboard_module < 0) {
+        final_printf("[KairoPad][NativeKeyboard] module load failed: 0x%08x\n",
+                     (unsigned int)g_keyboard_module);
         return;
+    }
 
-    if (kp_resolve(g_ime_module, "sceImeKeyboardOpen", &address) != 0)
+    rc = kp_resolve(g_keyboard_module, "sceKeyboardInit", &address);
+    final_printf("[KairoPad][NativeKeyboard] dlsym sceKeyboardInit rc=0x%08x\n",
+                 (unsigned int)rc);
+    if (rc != 0)
         return;
-    g_ime_open = (KpImeOpenFn)address;
+    keyboard_init = (KpKeyboardInitFn)address;
 
     address = NULL;
-    if (kp_resolve(g_ime_module, "sceImeUpdate", &address) != 0)
+    rc = kp_resolve(g_keyboard_module, "sceKeyboardOpen", &address);
+    final_printf("[KairoPad][NativeKeyboard] dlsym sceKeyboardOpen rc=0x%08x\n",
+                 (unsigned int)rc);
+    if (rc != 0)
         return;
-    g_ime_update = (KpImeUpdateFn)address;
+    keyboard_open = (KpKeyboardOpenFn)address;
 
     address = NULL;
-    if (kp_resolve(g_ime_module, "sceImeKeyboardClose", &address) == 0)
-        g_ime_close = (KpImeCloseFn)address;
+    rc = kp_resolve(g_keyboard_module, "sceKeyboardReadState", &address);
+    final_printf("[KairoPad][NativeKeyboard] dlsym sceKeyboardReadState rc=0x%08x\n",
+                 (unsigned int)rc);
+    if (rc != 0)
+        return;
+    g_keyboard_read_state = (KpKeyboardReadStateFn)address;
 
-    memset(&param, 0, sizeof(param));
-    param.option = 0u;
-    param.arg = &g_user_id;
-    param.handler = kp_ime_event_handler;
+    address = NULL;
+    rc = kp_resolve(g_keyboard_module, "sceKeyboardClose", &address);
+    final_printf("[KairoPad][NativeKeyboard] dlsym sceKeyboardClose rc=0x%08x\n",
+                 (unsigned int)rc);
+    if (rc == 0)
+        g_keyboard_close = (KpKeyboardCloseFn)address;
 
-    g_status.ime_open_rc = g_ime_open(g_user_id, &param);
-    if (g_status.ime_open_rc != 0)
+    g_status.keyboard_init_rc = keyboard_init();
+    final_printf("[KairoPad][NativeKeyboard] sceKeyboardInit rc=0x%08x\n",
+                 (unsigned int)g_status.keyboard_init_rc);
+    if (g_status.keyboard_init_rc != 0)
         return;
 
-    g_ime_opened = 1;
-    g_status.keyboard_open = 1;
-    g_status.ime_thread_rc = kp_start_ime_worker();
+    g_keyboard_handle = keyboard_open(g_user_id, 0, 0, NULL);
+    g_status.keyboard_handle = g_keyboard_handle;
+    final_printf("[KairoPad][NativeKeyboard] sceKeyboardOpen handle=%d (0x%08x)\n",
+                 (int)g_keyboard_handle, (unsigned int)g_keyboard_handle);
+    if (g_keyboard_handle < 0)
+        return;
+
+    g_status.keyboard_open = 1u;
+    g_status.keyboard_thread_rc = kp_start_keyboard_worker();
+    final_printf("[KairoPad][NativeKeyboard] worker create rc=0x%08x\n",
+                 (unsigned int)g_status.keyboard_thread_rc);
+    if (g_status.keyboard_thread_rc != 0) {
+        g_status.keyboard_open = 0u;
+        if (g_keyboard_close != NULL) {
+            (void)g_keyboard_close(g_keyboard_handle);
+            g_keyboard_handle = -1;
+            g_status.keyboard_handle = -1;
+        }
+        return;
+    }
+    final_printf("[KairoPad][NativeKeyboard] ready; native HID input active.\n");
 }
 
 static void kp_mouse_clear_state(void)
@@ -523,14 +612,14 @@ static void kp_copy_status(KpPs4InputStatus *status)
     *status = g_status;
     status->keyboard_connected = (uint8_t)__atomic_load_n(&g_keyboard_connected, __ATOMIC_ACQUIRE);
     status->mouse_connected = (uint8_t)__atomic_load_n(&g_mouse_connected, __ATOMIC_ACQUIRE);
-    status->ime_events = __atomic_load_n(&g_ime_event_count, __ATOMIC_ACQUIRE);
-    status->ime_update_calls = __atomic_load_n(&g_ime_update_sequence, __ATOMIC_ACQUIRE);
-    status->ime_raw_modifiers = __atomic_load_n(&g_ime_raw_modifiers, __ATOMIC_ACQUIRE);
-    status->ime_last_update_rc = __atomic_load_n(&g_ime_last_update_rc, __ATOMIC_ACQUIRE);
+    status->keyboard_reads = __atomic_load_n(&g_keyboard_read_count, __ATOMIC_ACQUIRE);
+    status->keyboard_read_errors = __atomic_load_n(&g_keyboard_read_error_count, __ATOMIC_ACQUIRE);
+    status->keyboard_raw_modifiers = __atomic_load_n(&g_keyboard_raw_modifiers, __ATOMIC_ACQUIRE);
+    status->keyboard_last_read_rc = __atomic_load_n(&g_keyboard_last_read_rc, __ATOMIC_ACQUIRE);
     status->mouse_records = __atomic_load_n(&g_mouse_record_count, __ATOMIC_ACQUIRE);
     status->mouse_read_errors = __atomic_load_n(&g_mouse_read_error_count, __ATOMIC_ACQUIRE);
     status->mouse_last_read_rc = __atomic_load_n(&g_mouse_last_read_rc, __ATOMIC_ACQUIRE);
-    status->keyboard_stale = (uint8_t)__atomic_load_n(&g_ime_stale, __ATOMIC_ACQUIRE);
+    status->keyboard_stale = (uint8_t)__atomic_load_n(&g_keyboard_stale, __ATOMIC_ACQUIRE);
 }
 
 int32_t kp_ps4_input_init(KpPs4InputStatus *status)
@@ -544,19 +633,26 @@ int32_t kp_ps4_input_init(KpPs4InputStatus *status)
     memset(&g_status, 0, sizeof(g_status));
     g_status.user_id = -1;
     g_status.mouse_handle = -1;
+    g_status.keyboard_sysmodule_rc = -1;
+    g_status.keyboard_module_rc = -1;
+    g_status.keyboard_init_rc = -1;
+    g_status.keyboard_handle = -1;
+    g_status.keyboard_thread_rc = -1;
     g_user_id = -1;
     kp_clear_keys();
     kp_mouse_clear_state();
     __atomic_store_n(&g_keyboard_connected, 0u, __ATOMIC_RELEASE);
-    __atomic_store_n(&g_ime_event_count, 0u, __ATOMIC_RELEASE);
-    __atomic_store_n(&g_ime_update_sequence, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_raw_modifiers, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_read_sequence, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_read_count, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_read_error_count, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_last_read_rc, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_stale, 0u, __ATOMIC_RELEASE);
+    g_keyboard_last_seen_sequence = 0u;
+    g_keyboard_stale_polls = 0u;
     __atomic_store_n(&g_mouse_record_count, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&g_mouse_read_error_count, 0u, __ATOMIC_RELEASE);
-    __atomic_store_n(&g_ime_stale, 0u, __ATOMIC_RELEASE);
-    g_ime_last_seen_sequence = 0u;
-    g_ime_stale_polls = 0u;
     __atomic_store_n(&g_mouse_last_read_rc, 0, __ATOMIC_RELEASE);
-    __atomic_store_n(&g_ime_last_update_rc, 0, __ATOMIC_RELEASE);
 
     rc = kp_get_initial_user(&g_user_id);
     g_status.user_service_rc = rc;
@@ -568,7 +664,7 @@ int32_t kp_ps4_input_init(KpPs4InputStatus *status)
 
     g_initialized = 1;
     kp_init_mouse();
-    kp_init_ime();
+    kp_init_keyboard();
     kp_copy_status(status);
     return 0;
 }
@@ -594,21 +690,21 @@ int32_t kp_ps4_input_poll(KpInputSnapshot *snapshot, KpPs4InputStatus *status)
     if (wheel < INT16_MIN) wheel = INT16_MIN;
     snapshot->wheel_y = (int16_t)wheel;
 
-    /* The original D3vilPS4 mapper ran at ~100 Hz. If the IME update worker
-     * fails to complete for 25 polls (~250 ms at that cadence), clear held
-     * keys so stale input cannot stick. Mouse forwarding remains independent. */
-    if (g_ime_opened) {
-        sequence = __atomic_load_n(&g_ime_update_sequence, __ATOMIC_ACQUIRE);
-        if (sequence != g_ime_last_seen_sequence) {
-            g_ime_last_seen_sequence = sequence;
-            g_ime_stale_polls = 0u;
-            __atomic_store_n(&g_ime_stale, 0u, __ATOMIC_RELEASE);
-        } else if (g_ime_stale_polls < KP_PS4_STALE_POLLS) {
-            ++g_ime_stale_polls;
-            if (g_ime_stale_polls >= KP_PS4_STALE_POLLS) {
+    /* If no successful native keyboard state has arrived for 25 mapper polls
+     * (~250 ms), clear held keys so a disconnected/frozen reader cannot stick
+     * movement. Mouse forwarding remains independent. */
+    if (g_status.keyboard_open != 0u) {
+        sequence = __atomic_load_n(&g_keyboard_read_sequence, __ATOMIC_ACQUIRE);
+        if (sequence != g_keyboard_last_seen_sequence) {
+            g_keyboard_last_seen_sequence = sequence;
+            g_keyboard_stale_polls = 0u;
+            __atomic_store_n(&g_keyboard_stale, 0u, __ATOMIC_RELEASE);
+        } else if (g_keyboard_stale_polls < KP_PS4_KEYBOARD_STALE_POLLS) {
+            ++g_keyboard_stale_polls;
+            if (g_keyboard_stale_polls >= KP_PS4_KEYBOARD_STALE_POLLS) {
                 kp_clear_keys();
                 __atomic_store_n(&g_keyboard_connected, 0u, __ATOMIC_RELEASE);
-                __atomic_store_n(&g_ime_stale, 1u, __ATOMIC_RELEASE);
+                __atomic_store_n(&g_keyboard_stale, 1u, __ATOMIC_RELEASE);
                 memset(snapshot->key_bits, 0, sizeof(snapshot->key_bits));
             }
         }
@@ -621,7 +717,7 @@ int32_t kp_ps4_input_poll(KpInputSnapshot *snapshot, KpPs4InputStatus *status)
 void kp_ps4_input_request_stop(void)
 {
     __atomic_store_n(&g_mouse_thread_stop, 1, __ATOMIC_RELEASE);
-    __atomic_store_n(&g_ime_thread_stop, 1, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_thread_stop, 1, __ATOMIC_RELEASE);
 }
 
 int32_t kp_ps4_input_shutdown(void)
@@ -637,21 +733,23 @@ int32_t kp_ps4_input_shutdown(void)
         else join_failed = 1;
     }
 
-    /* sceImeUpdate was observed as a potentially blocking call in D3vilPS4.
-     * Do not close its handle or terminate UserService if the worker has not
-     * returned: doing so could leave a live thread using unloaded state. */
-    if (g_ime_thread_created) {
-        rc = scePthreadJoin(g_ime_thread, NULL);
-        if (rc == 0) g_ime_thread_created = 0;
+    if (g_keyboard_thread_created) {
+        rc = scePthreadJoin(g_keyboard_thread, NULL);
+        if (rc == 0) g_keyboard_thread_created = 0;
         else join_failed = 1;
     }
 
     if (join_failed)
         return -1;
 
-    if (g_ime_opened && g_ime_close != NULL)
-        g_ime_close(g_user_id);
-    g_ime_opened = 0;
+    if (g_keyboard_handle >= 0 && g_keyboard_close != NULL) {
+        rc = g_keyboard_close(g_keyboard_handle);
+        final_printf("[KairoPad][NativeKeyboard] sceKeyboardClose rc=0x%08x\n",
+                     (unsigned int)rc);
+    }
+    g_keyboard_handle = -1;
+    g_keyboard_read_state = NULL;
+    g_keyboard_close = NULL;
 
     if (g_mouse_handle > 0 && g_mouse_close != NULL)
         (void)g_mouse_close(g_mouse_handle);
@@ -664,5 +762,6 @@ int32_t kp_ps4_input_shutdown(void)
     kp_clear_keys();
     kp_mouse_clear_state();
     __atomic_store_n(&g_keyboard_connected, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_keyboard_stale, 0u, __ATOMIC_RELEASE);
     return 0;
 }

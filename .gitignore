@@ -1,6 +1,7 @@
-# Build outputs
+# Build outputs and local SDKs
 /build/
 /out/
+/.tools/
 *.o
 *.a
 *.so
@@ -10,16 +11,31 @@
 *.sprx
 *.self
 *.pkg
+*.zip
+*.tar.gz
+*.7z
+*.dmp
+*.core
 
-# Local configuration and logs
+# Local configuration, credentials, logs and diagnostic captures
+.env
+.env.*
 *.local
 *.log
 logs/
 config/private/
+*.pem
+*.key
+*.p12
+*.pfx
 
-# IDE / OS
+# Editor, OS and temporary patch artefacts
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 *.swp
+*.bak
+*.bak_*
+*.orig
+*.rej

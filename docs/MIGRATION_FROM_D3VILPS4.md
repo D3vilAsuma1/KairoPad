@@ -1,3 +1,5 @@
+> **Historical migration notes:** this file records the earlier IME-based port. The current KairoPad input backend has since moved to native `libSceKeyboard` polling plus `libSceMouse`; use `docs/ARCHITECTURE.md` and `src/platform/ps4/README.md` for the current implementation.
+
 # Migration from D3vilPS4
 
 This document records the evidence-backed parts of the D3vilPS4 prototype that
@@ -76,9 +78,12 @@ the 25-poll watchdog to represent about 250 ms.
   part of KairoPad.
 - No kernel patching, credential modification, or game-process patching is
   used.
-- The Virtual DS4 writer and Klog-based device-owner watcher are a later,
-  separate migration stage. They will be re-implemented behind KairoPad's own
-  transport/backend interfaces after the input-only backend is verified.
+- The Virtual DS4 writer and Klog-based DeviceId/owner watcher have now been
+  adapted into `src/platform/ps4/payload/virtual_ds4.c`, behind KairoPad's own
+  `KpOutputState` interface. The direct-device Add/Insert/Delete signatures,
+  32-byte AddDevice parameter, 120-byte pad sample and MBus/klog handle discovery
+  are based on the user's previously working target implementation. The KairoPad
+  port still needs its own build and runtime verification on PS4 FW 14.00.
 
 ## Compatibility principle
 
@@ -91,8 +96,9 @@ and game-consumption layers; it is not hard-coded into the mapper.
 ## Licensing / provenance note
 
 The supplied D3vilPS4 migration archive includes the upstream
-`PS4-AnyController/LICENSE` and GoldHEN SDK license, but does not include the
-`PS4-AnyController/NOTICE` file referenced by its license. KairoPad's first
-input-backend port does not copy PS4-AnyController source files. Before porting
-`xcp_vda.c`, `xcp_klog_watch.c`, or `klog_line.c`, obtain and preserve the full
-upstream NOTICE and inspect all upstream attribution requirements.
+`PS4-AnyController/LICENSE` and `NOTICE`. KairoPad vendors only the Klog watcher,
+Klog parser, payload logger and ELF export helper required for Virtual DS4
+DeviceId discovery and payload diagnostics. Both MIT files are retained in
+`third_party/PS4-AnyController/`. The standalone payload also uses the external
+`ps4-payload-sdk` GPL-3.0 CRT; see `THIRD_PARTY.md` for the binary licensing
+consequence.

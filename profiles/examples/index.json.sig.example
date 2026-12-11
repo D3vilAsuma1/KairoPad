@@ -1,0 +1,4 @@
+This file is intentionally not a signature.
+Generate the detached Ed25519 signature for the exact shipped bytes of index.json
+with the project release signing key and publish it as index.json.sig.
+Never commit or distribute the private signing key.

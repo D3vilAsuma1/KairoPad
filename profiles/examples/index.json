@@ -1,0 +1,13 @@
+{
+  "manifest_schema": 1,
+  "profile_schema_min": 3,
+  "profiles": [
+    {
+      "title_ids": ["CUSA02624"],
+      "app_ids": ["0x6000190c"],
+      "file": "CUSA02624.json",
+      "version": "1.0.0",
+      "sha256": "REPLACE_WITH_64_LOWERCASE_HEX_CHARACTERS"
+    }
+  ]
+}

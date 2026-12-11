@@ -76,8 +76,8 @@ typedef struct KpProfile {
     uint16_t move_left;
     uint16_t move_right;
 
-    /* Fixed point Q8: 256 = 1.0x. */
-    uint16_t mouse_sensitivity_q8;
+    /* Fixed point Q8: 256 = 1.0x. 32-bit is required for current high gain. */
+    uint32_t mouse_sensitivity_q8;
     uint8_t invert_mouse_y;
     uint8_t normalize_diagonal;
 
@@ -96,6 +96,15 @@ typedef enum KpProfileResult {
     KP_PROFILE_ERROR_BINDING_ACTION
 } KpProfileResult;
 
+/*
+ * Logical DS4 output for one normalized input snapshot.
+ * Buttons, left-stick axes, and trigger values represent the current level
+ * state. Mouse-wheel bindings may create one-snapshot button events. RX/RY
+ * are scaled mouse-delta values for this snapshot, not an integrated stick
+ * position. A downstream writer may hold the resulting absolute stick
+ * deflection in reports until the next input snapshot, but must never add the
+ * same sample to an accumulated stick position on every output tick.
+ */
 typedef struct KpOutputState {
     uint32_t buttons;
     int16_t lx;

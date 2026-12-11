@@ -1,23 +1,27 @@
 # Roadmap
 
-- [x] New clean repository scaffold, separated from the older D3vilPS4 project.
-- [x] Game-agnostic, host-testable mapping engine.
-- [x] HID-usage-based keyboard snapshots (256-bit key set).
-- [x] Data-driven Warzone-inspired QWERTZ preset.
-- [x] Host tests for neutral output, movement, diagonal normalization, bindings, mouse aim, wheel events, inversion, clamping, custom profiles, and invalid-profile rejection.
-- [ ] Verify and implement PS4 keyboard input diagnostics backend.
-- [ ] Verify and implement PS4 mouse input diagnostics backend.
-- [ ] Add a diagnostic-only PS4 build before virtual-pad injection.
-- [ ] Implement versioned local IPC and neutral-on-timeout handling.
-- [ ] Implement virtual DS4 backend from verified SDK declarations.
-- [ ] Run broad system-menu and multi-genre game compatibility tests.
-- [ ] Add runtime profile loading/editing and user configuration.
-- [ ] Add optional release packaging only after runtime stability.
+## Completed / currently implemented
 
-## Current migration step
+- [x] Game-agnostic C11 mapping core with validated profile input.
+- [x] 256-bit USB HID keyboard snapshots and normalized mouse snapshots.
+- [x] Native PS4 keyboard backend using `libSceKeyboard` and mouse backend using `libSceMouse`.
+- [x] Built-in German QWERTZ profile with WASD movement, mouse-to-right-stick aim, mouse buttons and four arrow-key D-Pad bindings.
+- [x] Preserve the currently tested mouse sensitivity (`1048576u`) in the built-in profile and default JSON profile.
+- [x] Schema-v3 JSON decoding and local universal `default.json` profile loading, with compiled C-profile fallback.
+- [x] Host tests for mapper, arrow-key D-Pad mapping, profile validation, JSON parsing, profile file adapter, IPC, lifecycle, game detection, update version parsing and Safe RTLD bounds.
+- [x] KPAD-v1 loopback UDP sender/receiver implementation and host-tested packet codec.
+- [x] Separate manually started Virtual DS4 system payload and SystemService app-focus observer.
+- [x] User-reported four-hour stable GTA V (PS4) test on PS4 Slim FW 14.00 / GoldHEN v2.4b18.14 (2026-12-11).
 
-- [x] Review D3vilPS4 tested input path and record provenance.
-- [x] Add an input-only PS4 backend that normalizes IME keyboard and mouse reports into `KpInputSnapshot`.
-- [ ] Compile `make ps4-input-check` with the local OpenOrbis / GoldHEN SDK.
-- [ ] Run keyboard/mouse diagnostics on PS4 FW 14.00 / GoldHEN 2.4b18.14.
-- [ ] Port KairoPad transport and Virtual DS4 backend after input tests pass.
+## Remaining work
+
+- [ ] Expand compatibility testing across PS4 system UI, additional games, firmware versions and long sessions.
+- [ ] Record separate tests for HOME/Quick Menu focus, suspend/resume, true game close, payload restart and keyboard/mouse hotplug during gameplay.
+- [ ] Integrate validated game identity with the PRX so it can select optional game-specific profile files automatically.
+- [ ] Add profile editing/configuration UI and an installer/package only after the runtime and configuration path are stable.
+- [ ] Finalize public contribution/release process and community support channels.
+- [ ] Review third-party license implications before publishing any built payload binary; source and external SDK dependencies must remain clearly separated.
+
+## Development rule
+
+Do not add title-specific branches to `src/core/mapper.c`. New compatibility behaviour must be expressed as validated data or a separately reviewed platform adapter with host tests where possible.

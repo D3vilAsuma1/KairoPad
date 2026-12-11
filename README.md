@@ -1,111 +1,102 @@
 # KairoPad
 
-**Local USB keyboard & mouse input bridge for PlayStation 4 (GoldHEN).**
+**A local USB keyboard-and-mouse to virtual DualShock 4 bridge for PlayStation 4 (GoldHEN).**
 
-KairoPad is an independent, open-source project focused on turning a USB keyboard and mouse connected to a PS4 into a virtual DualShock 4 input stream. Its first preset is a Warzone-inspired QWERTZ layout.
+**Current source version: `1.3.0-beta.1` (beta).**
 
-> **Status: early development / host-testable core only.** The current repository contains a game-agnostic, platform-independent mapping core, a data-driven Warzone-inspired QWERTZ preset, tests, and the engineering plan. The PS4 keyboard, mouse, and virtual-pad backends are deliberately not implemented yet. Do not expect a working PS4 plugin or payload from this scaffold.
+KairoPad reads a USB keyboard and mouse connected directly to a PS4, maps their input to logical DualShock 4 controls, and forwards that state to a separately started system payload that owns a virtual DS4. The mapping core is game-agnostic: it does not contain game-name, CUSA-ID, process-name, or title-version branches.
 
-## Project goals
+> **Development status: beta.** The maintainer reports a stable four-hour GTA V (PS4) gameplay test with the current KairoPad build on a PS4 Slim running firmware 14.00 and GoldHEN v2.4b18.14. This is a hardware-specific user test, not a claim of compatibility with every PS4 title or firmware.
 
-- Read locally attached USB keyboard and mouse input on the PS4.
-- Translate input to a virtual DS4 state through a small, well-defined mapping core.
-- Ship a Warzone-inspired German QWERTZ preset, with configurable sensitivity and bindings.
-- Keep the mapper game-agnostic: no game names, CUSA IDs, process checks, or title-specific branches in the core.
-- Investigate and document title compatibility instead of assuming that a working result in one game proves compatibility with every game.
-- Keep normal userland input handling separate from the smallest possible virtual-pad backend.
-- Build and test the mapping core on a normal Linux host without requiring the PS4 SDK.
+## Current features
 
-## What KairoPad is not (yet)
+- Native PS4 keyboard input through `libSceKeyboard` and mouse input through `libSceMouse`.
+- USB HID Keyboard/Keypad Usage Page `0x07` normalization.
+- Built-in German QWERTZ mapping: `WASD` movement, mouse movement mapped to the DS4 right stick, mouse buttons/triggers, and keyboard buttons.
+- Arrow keys mapped to D-Pad Up/Down/Left/Right.
+- 32-bit Q8 mouse sensitivity setting; the currently tested preset uses `1048576u` (4096x Q8 gain). This known-good value is intentionally kept in the current preset.
+- A validated, game-agnostic mapping core with host tests.
+- A local schema-v3 JSON default-profile loader with a compiled C-profile fallback.
+- KPAD v1 UDP input transport over `127.0.0.1:3233` between the GoldHEN PRX and the separate system payload.
+- A manually started system payload with SystemService app-focus observation and a Virtual DS4 writer.
 
-- Not a PKG installer or settings app.
-- Not a network/phone/desktop streaming controller.
-- Not a kernel patch or credential-escalation project.
-- Not yet a complete PS4 GoldHEN plugin or system payload.
+## Important input behaviour
+
+KairoPad uses PS4-native APIs to read the physical USB devices, but it does **not** inject raw HID mouse input directly into the game. Mouse deltas are converted into virtual DS4 right-stick values. The game therefore receives controller input; controller turn-speed limits, dead zones, and in-game controller settings can affect the result.
 
 ## Architecture
 
 ```text
-USB keyboard ─┐
-              ├─> PS4 input backends ─> normalized input snapshot
-USB mouse ────┘                               │
-                                              v
-                                      KairoPad mapping core
-                                       (host-testable C)
-                                              │
-                                              v
-                                      logical DS4 state
-                                              │
-                                              v
-                                   PS4 virtual-pad backend
-                                              │
-                                              v
-                                      game / PS4 system
+USB keyboard ──> libSceKeyboard ─┐
+                                 ├─> normalized HID input snapshot
+USB mouse ─────> libSceMouse ────┘
+                                           │
+                                           v
+                                  game-agnostic mapper
+                                  + selected profile
+                                           │
+                                           v
+                                  logical DS4 state
+                                           │
+                              KPAD v1 / UDP loopback:3233
+                                           │
+                                           v
+                              GoldHEN system-side payload
+                                │                    │
+                                v                    v
+                         app-focus observer    Virtual DS4 writer
 ```
 
-The mapping core accepts a normalized HID-usage-based input snapshot and a validated profile. The Warzone-inspired QWERTZ preset is data supplied to the mapper, not a special game-specific code path. Any optional game preset must remain data-only.
+The keyboard/mouse bridge is a GoldHEN PRX configured as a global `[default]` plugin entry. The Virtual DS4 writer is a separate ELF and must be started manually through the GoldHEN Payload Loader; it is not a `plugins.ini` entry.
 
-The native PS4 backends are a separate layer. Their function signatures, ABI, device ownership, and behavior must be confirmed against the exact OpenOrbis and GoldHEN SDKs available to the developer before implementation. No guessed NIDs or undocumented structure layouts belong in the shared mapping core.
+## Profiles
 
-## Warzone-inspired QWERTZ preset (initial proposal)
+The active universal preset is represented in two places:
 
-| Keyboard / mouse | Logical DS4 output | Intended action |
-|---|---|---|
-| `W A S D` | Left stick | Move |
-| Mouse movement | Right stick | Aim / look |
-| Left mouse | R2 | Fire |
-| Right mouse | L2 | Aim down sights |
-| `Space` | Cross | Jump / mantle |
-| Left Shift | L3 | Tactical sprint |
-| `C` or Left Ctrl | Circle | Crouch / slide / prone context |
-| `R` or `F` | Square | Reload / interact context |
-| `Q` | L1 | Tactical equipment |
-| `G` | R1 | Lethal equipment |
-| `E` | R3 | Melee |
-| `1` or `2`, mouse wheel | Triangle | Weapon / equipment action |
-| Middle mouse | D-pad Up | Ping (game-dependent) |
-| `M` | Touchpad click | Map (game-dependent) |
-| Escape | Options | Pause / menu |
+- `src/profiles/warzone_qwertz.c` is the compiled fallback profile.
+- `profiles/default.json` is the schema-v3 local default profile.
 
-This is a configurable starting point, not a claim that every Warzone version uses identical defaults. Key values are USB HID Keyboard/Keypad Usage Page 0x07 physical usages, not localized character codes. The current JSON file is a human-readable reference; runtime JSON loading is not implemented yet. The same mapper can be used with any profile, independent of the foreground game.
+The PS4 profile adapter looks for `/data/KairoPad/profiles/default.json`. If that file or directory is absent, KairoPad falls back to the compiled QWERTZ profile. Create the directory and copy the JSON file there only when you want to use the file-based default. The current PRX loads the universal default; automatic per-game profile selection and a profile editor are not yet integrated.
 
-## Build and run host tests
+The repository also contains example game-profile/manifest material under `profiles/examples/`. It is reference material and is not automatically selected by the current PS4 PRX.
 
-Requirements: a C11 compiler and Make.
+## Build and tests
+
+Host development requires a C11 compiler and Make:
 
 ```sh
+make clean
 make test
 ```
 
-This compiles only the platform-independent mapping core and its tests. It does not need the OpenOrbis toolchain.
+The host suite covers mapping, arrow-key D-Pad bindings, profile validation and loading, JSON decoding, KPAD IPC encoding, lifecycle logic, update-version parsing, and Safe RTLD bounds. No PS4 SDK is needed for these tests.
 
-## PS4 development prerequisites (later phase)
+PS4 build prerequisites and exact commands are documented in [`docs/BUILDING_PS4.md`](docs/BUILDING_PS4.md). The OpenOrbis Toolchain, GoldHEN Plugin SDK, and `ps4-payload-sdk` are external dependencies and are not included in this repository. Before the first public push, run `scripts/github-preflight.sh` from your actual Git checkout and follow [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md).
 
-- PS4 with a compatible GoldHEN installation.
-- OpenOrbis PS4 Toolchain and a matching GoldHEN Plugin SDK.
-- Exact SDK versions recorded in `docs/BUILDING_PS4.md` before backend work begins.
-- A test matrix covering at least the PS4 system UI, Call of Duty: Black Ops III, and Grand Theft Auto V.
+## Compatibility
 
-SDKs and Sony proprietary files are not included in this repository. Do not commit SDK files, PRXs, ELF/SELF/PKG binaries, account data, console logs containing personal information, or private credentials.
+Compatibility is title- and firmware-dependent. The current user-reported four-hour GTA V PS4 test is recorded in [`docs/GAME_COMPATIBILITY.md`](docs/GAME_COMPATIBILITY.md). Broader testing across the PS4 system UI, additional games and firmware versions remains open. Do not interpret one successful title test as universal compatibility.
 
-## Compatibility status
+## Safety and project boundaries
 
-See [`docs/GAME_COMPATIBILITY.md`](docs/GAME_COMPATIBILITY.md) and [`docs/COMPATIBILITY_TEST_PLAN.md`](docs/COMPATIBILITY_TEST_PLAN.md). Current user-reported observation: the previous prototype worked in Black Ops III but did not behave as expected in GTA V. The cause is **unknown** and remains an explicit investigation item.
+- KairoPad is intended for local, user-authorized PS4 homebrew use.
+- The mapping core remains game-agnostic; game-specific behaviour belongs in data-only profiles.
+- The mouse is translated to DS4 right-stick input, not exposed to games as native Raw Input.
+- No Sony SDK, proprietary system module, account data, console logs, PRX/ELF/PKG binary, or private credentials are distributed here.
+- The original KairoPad source is MIT-licensed. Third-party components retain their own licences; see [`THIRD_PARTY.md`](THIRD_PARTY.md).
 
-## Roadmap
+## Documentation
 
-1. Host-tested, profile-driven, game-agnostic logical mapping core (this scaffold).
-2. PS4 input diagnostics: keyboard and mouse presence, key/button events, mouse deltas, and reconnect behavior.
-3. Virtual-pad diagnostics: device creation, owner/user assignment, insert return codes, report cadence, and neutral timeout.
-4. Side-by-side title tests (system UI, BO3, GTA V) with identical input sequences.
-5. Implement the production PS4 backends using verified SDK declarations.
-6. Add runtime profile loading/editing and user configuration.
-7. Add optional release packaging only after the runtime is stable.
+- [English quick start](docs/START_HERE_EN.md)
+- [German quick start](docs/START_HERE_DE.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [PS4 build guide](docs/BUILDING_PS4.md)
+- [Game compatibility matrix](docs/GAME_COMPATIBILITY.md)
+- [Compatibility test plan](docs/COMPATIBILITY_TEST_PLAN.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Release checklist](docs/RELEASE_CHECKLIST.md)
 
 ## License
 
-KairoPad's original source is licensed under the MIT License. Third-party SDKs and dependencies retain their own licenses; see [`THIRD_PARTY.md`](THIRD_PARTY.md).
-
-## Game-agnostic design
-
-See [`docs/GAME_AGNOSTIC_DESIGN.md`](docs/GAME_AGNOSTIC_DESIGN.md) for the universal compatibility approach and profile policy. The first built-in preset is Warzone-inspired QWERTZ; it is not a game-specific code path.
+KairoPad original source files are provided under the MIT License. See [`LICENSE`](LICENSE) and [`THIRD_PARTY.md`](THIRD_PARTY.md) for third-party notices and build dependency information.

@@ -1,36 +1,30 @@
 # PS4 backend status
 
-## Input-only backend (first migration stage)
+## Active input backend
 
-`input_backend.c` is the first KairoPad port of the tested D3vilPS4 keyboard and
-mouse path. It uses:
+`input_backend.c` is the active PS4-native keyboard/mouse input backend.
 
-- `libSceIme` for keyboard events (the tested path; not native
-  `libSceKeyboard` polling as the primary source);
-- `libSceMouse` for mouse reports;
-- UserService to associate input handles with the logged-in user;
-- independent IME and mouse workers;
-- `KpInputSnapshot` as the only output to the game-agnostic mapping core.
+- Keyboard: `libSceKeyboard` (`sceKeyboardInit`, `sceKeyboardOpen`, `sceKeyboardReadState`, and `sceKeyboardClose`) resolved from `libSceKeyboard.sprx`.
+- Mouse: `libSceMouse` using the target-tested mouse report path.
+- User association: UserService resolves the current signed-in user for device handles.
+- Workers: keyboard and mouse acquisition are separate workers; the mapping loop polls normalized state at approximately 100 Hz.
+- Output contract: workers publish into `KpInputSnapshot`; no game-specific mapping logic lives in this backend.
 
-This backend is PS4-only and must be compiled with the exact OpenOrbis and
-GoldHEN SDK paths for the target. `make ps4-input-check` compiles this file to an
-object; it does not link a PRX, build a payload, or produce a PKG.
+The keyboard report's keycode entries are normalized as USB HID Keyboard/Keypad Usage Page `0x07` usages. The current native keyboard API layout and function signatures are based on the isolated diagnostic and PS4 Slim FW 14.00 testing; they are not claimed as a universal published Sony ABI.
 
-### Important ABI and lifecycle caveats
+## Build checks
 
-- The IME event structures are community-reconstructed and are documented in
-  `docs/MIGRATION_FROM_D3VILPS4.md`. They were tested in the D3vilPS4 prototype
-  on PS4 FW 14.00 / GoldHEN 2.4b18.14, not verified across all firmware.
-- The mouse report is guarded by 40-byte size and offset assertions.
-- `kp_ps4_input_poll()` should be called at roughly 100 Hz; the IME stale-state
-  watchdog counts 25 poll cycles.
-- `sceImeUpdate` may block. If the IME worker does not return, shutdown will
-  not close device handles or terminate UserService underneath that worker.
-- Only left/right/middle mouse bits (0x01/0x02/0x04) are currently normalized.
-  The mouse-wheel sign needs a target-side test.
+```sh
+make ps4-input-check
+make ps4-kairopad-plugin
+```
 
-## Deferred
+These targets require external OpenOrbis and GoldHEN SDK installations. See [`../../../docs/BUILDING_PS4.md`](../../../docs/BUILDING_PS4.md).
 
-The system-side Virtual DS4 implementation, UDP transport, klog device ID /
-owner watcher, packaging and installer are intentionally not enabled in this
-stage. No game-specific code, title IDs or process inspection belongs here.
+## Diagnostics
+
+The active plugin reports `[KairoPad][NativeKeyboard]` startup/read errors and `[KairoPad][InputDiag][Keyboard]` counters, including open/connected/stale state, read count, read errors, last return code and modifier bitmap. A separate `keyboard_native_diag.c` plus `Makefile.keyboard-native-diag` remains available for isolated API troubleshooting.
+
+## Legacy IME work
+
+Earlier migration work used `libSceIme`. Those ABI notes are retained in [`../../../docs/MIGRATION_FROM_D3VILPS4.md`](../../../docs/MIGRATION_FROM_D3VILPS4.md) as historical context only. The current active input path is native `libSceKeyboard` polling.

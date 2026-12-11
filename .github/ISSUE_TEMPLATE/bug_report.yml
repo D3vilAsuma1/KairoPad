@@ -1,0 +1,61 @@
+name: Bug report
+description: Report a reproducible KairoPad problem
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not attach full console logs, account identifiers, credentials, proprietary SDK files, or firmware modules. Redact personal and device identifiers from excerpts.
+  - type: input
+    id: revision
+    attributes:
+      label: KairoPad commit / version
+      placeholder: commit hash or version
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: PS4 firmware
+      placeholder: "14.00"
+    validations:
+      required: true
+  - type: input
+    id: goldhen
+    attributes:
+      label: GoldHEN version
+      placeholder: "v2.4b18.14"
+    validations:
+      required: true
+  - type: textarea
+    id: devices
+    attributes:
+      label: Keyboard and mouse
+      description: Include models if known, and USB / hub connection details.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Start the plugin...\n2. Start the payload...\n3. Press..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests already performed
+      description: Include `make test` / build results and whether this reproduces on a clean restart.

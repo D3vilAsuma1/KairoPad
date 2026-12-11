@@ -1,16 +1,21 @@
 # KairoPad – Start hier (Deutsch)
 
+[English version](START_HERE_EN.md)
+
 ## Projektziel
 
-KairoPad soll eine lokal an der PS4 angeschlossene USB-Tastatur und Maus in normale virtuelle DS4-Eingaben umwandeln. Es ist ausdrücklich nicht auf Black Ops III oder GTA V begrenzt. Die Mapping-Engine kennt keine Spiele und keine CUSA-IDs.
+KairoPad wandelt Eingaben einer direkt an der PS4 angeschlossenen USB-Tastatur und Maus in virtuelle DS4-Eingaben um. Das Projekt ist nicht auf ein einzelnes Spiel festgelegt. Die Mapping-Engine bleibt game-agnostisch; unterschiedliche Belegungen gehören in Profildaten.
 
 ## Aktueller Stand
 
-- Plattformunabhängiger C11-Mapping-Core.
-- 256-Bit-Tastaturzustand auf Basis von USB-HID-Usage-IDs.
-- Datengetriebenes Warzone-inspiriertes QWERTZ-Profil.
-- Host-Tests für Bewegung, Buttons, Maus, alternative Profile und ungültige Konfigurationen.
-- PS4-USB- und Virtual-DS4-Backends sind noch nicht implementiert.
+- PS4-native Tastaturabfrage über `libSceKeyboard`.
+- PS4-Mausabfrage über `libSceMouse`.
+- USB-HID-Usage-Normalisierung für Tastatureingaben.
+- Eingebautes deutsches QWERTZ-Profil mit WASD-Bewegung und Pfeiltasten für das D-Pad.
+- Mausbewegungen werden auf den rechten Analogstick des virtuellen DS4 umgesetzt. Das ist kein Raw-Input-Durchreichen an das Spiel.
+- Lokal ladbares Schema-v3-`default.json` mit eingebautem C-Fallback, wenn die Datei fehlt oder ungültig ist.
+- KPAD-v1-UDP-Verbindung zwischen GoldHEN-PRX und separat gestarteter Virtual-DS4-System-Payload.
+- Der Maintainer berichtet von vier stabilen Spielstunden in GTA V (PS4) auf PS4 Slim FW 14.00 / GoldHEN v2.4b18.14. Weitere Spiele und Systemübergänge müssen separat getestet werden.
 
 ## Host-Tests
 
@@ -19,14 +24,29 @@ make clean
 make test
 ```
 
-Die Tests laufen auf Kali/Linux und benötigen keine PS4-SDK-Dateien.
+Die Tests benötigen keine PS4-SDK-Dateien. Sie decken Mapper, Pfeiltasten/D-Pad, Profilvalidierung, JSON- und Datei-Loader, IPC, Lifecycle, GameDetector, UpdateChecker und Safe-RTLD-Grenzen ab.
 
-## Profil und QWERTZ
+## Profile
 
-Das Profil liegt als gut lesbare Referenz in `profiles/warzone_qwertz.json`; die entsprechende C-Konfiguration ist `src/profiles/warzone_qwertz.c`. Der Mapper verwendet HID Keyboard/Keypad Usage IDs (Usage Page 0x07), also physische Tastatur-Usages statt lokalisierter Zeichen. Die JSON-Datei wird momentan noch nicht zur Laufzeit geparst.
+Das eingebaute Profil liegt in `src/profiles/warzone_qwertz.c`. Die JSON-Variante ist `profiles/default.json`.
 
-## Spielkompatibilität
+Der PS4-Adapter sucht die optionale Datei hier:
 
-BO3 und GTA V sind nur erste Vergleichstitel aus dem alten Prototyp. Unser Ziel ist breite Kompatibilität mit PS4-Spielen. Wir testen dieselbe Eingabekette über das Systemmenü sowie verschiedene Shooter, Open-World-, Renn- und RPG-Spiele. Der Core bleibt dabei universell; Abweichungen werden gemessen und dokumentiert.
+```text
+/data/KairoPad/profiles/default.json
+```
 
-Siehe `docs/GAME_AGNOSTIC_DESIGN.md` und `docs/COMPATIBILITY_TEST_PLAN.md`.
+Der Ordner wird von diesem Profil-Adapter nicht automatisch angelegt. Ist die Datei nicht vorhanden, verwendet KairoPad das eingebaute C-Profil. Der aktuelle PRX lädt nur das universelle Standardprofil; eine automatische Auswahl von GTA-/anderen Spielprofilen ist noch nicht integriert.
+
+## PS4-Betrieb (Überblick)
+
+1. Den Input-Bridge-PRX als globalen `[default]`-Eintrag in GoldHEN `plugins.ini` eintragen.
+2. Den separaten Virtual-DS4-Payload manuell über den GoldHEN Payload Loader starten.
+3. Beide Komponenten kommunizieren lokal über UDP-Port `3233`.
+4. Den Payload bei Bedarf über `/data/KairoPad.stop` stoppen.
+
+Der ELF-Payload gehört nicht in `plugins.ini`. Die vollständigen Toolchain- und Build-Schritte stehen in [`BUILDING_PS4.md`](BUILDING_PS4.md).
+
+## Kompatibilität
+
+Ein erfolgreicher Test in GTA V beweist keine universelle Kompatibilität. Weitere Titel, Systemmenüs, Quick Menu, Suspend/Resume und echtes Schließen eines Spiels müssen jeweils dokumentiert getestet werden. Siehe [`GAME_COMPATIBILITY.md`](GAME_COMPATIBILITY.md) und [`COMPATIBILITY_TEST_PLAN.md`](COMPATIBILITY_TEST_PLAN.md).

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "product": "KairoPad",
+  "version": "1.3.0-beta.1",
+  "channel": "beta",
+  "minimum_supported_version": "1.3.0-beta.1",
+  "profile_schema": 3,
+  "release_url": "https://github.com/OWNER/REPO/releases/tag/v1.3.0-beta.1",
+  "release_notes_url": "https://github.com/OWNER/REPO/releases/tag/v1.3.0-beta.1",
+  "asset": {
+    "name": "KairoPad-1.3.0-beta.1.pkg",
+    "sha256": "REPLACE_WITH_64_LOWERCASE_HEX_CHARACTERS"
+  }
+}

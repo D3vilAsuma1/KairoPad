@@ -4,10 +4,14 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  mapping-tests:
+  host-tests:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Run mapping tests
-        run: make test
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Run complete host test suite
+        run: make clean test

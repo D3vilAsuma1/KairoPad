@@ -1,0 +1,33 @@
+name: Feature request
+description: Suggest a KairoPad improvement
+title: "[Feature]: "
+labels: ["enhancement", "needs-triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem should this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the desired behavior without assuming a specific implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Games / devices / firmware affected
+    validations:
+      required: false
+  - type: checkboxes
+    id: scope_checks
+    attributes:
+      label: Design checks
+      options:
+        - label: This can be implemented as profile data without adding title-specific logic to the mapping core.
+          required: false
+        - label: I am willing to help test this on hardware.
+          required: false

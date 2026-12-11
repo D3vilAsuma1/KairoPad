@@ -72,21 +72,63 @@ static void test_profile_bindings(void)
     assert(out.l2 == 255 && out.r2 == 255);
 }
 
+
+static void test_arrow_keys_map_to_dpad(void)
+{
+    static const struct {
+        uint16_t hid;
+        uint32_t button;
+    } cases[] = {
+        { KP_HID_KEY_UP, KP_BTN_DPAD_UP },
+        { KP_HID_KEY_DOWN, KP_BTN_DPAD_DOWN },
+        { KP_HID_KEY_LEFT, KP_BTN_DPAD_LEFT },
+        { KP_HID_KEY_RIGHT, KP_BTN_DPAD_RIGHT }
+    };
+    size_t i;
+
+    for (i = 0u; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        KpInputSnapshot in = {0};
+        KpOutputState out;
+        kp_input_set_key(&in, cases[i].hid);
+        assert(kp_mapper_map(&in, &KP_PROFILE_WARZONE_QWERTZ, &out) == KP_PROFILE_OK);
+        assert(out.buttons == cases[i].button);
+    }
+}
+
 static void test_mouse_look_and_wheel(void)
 {
     KpInputSnapshot in = {0};
     KpOutputState out;
 
-    in.mouse_dx = 100;
-    in.mouse_dy = -50;
+    in.mouse_dx = 1;
+    in.mouse_dy = -1;
     in.wheel_y = 1;
     assert(kp_mapper_map(&in, &KP_PROFILE_WARZONE_QWERTZ, &out) == KP_PROFILE_OK);
-    assert(out.rx == 200 && out.ry == -100);
+    assert(out.rx == 4096 && out.ry == -4096);
     assert((out.buttons & KP_BTN_TRIANGLE) != 0);
 
     in.wheel_y = -1;
     assert(kp_mapper_map(&in, &KP_PROFILE_WARZONE_QWERTZ, &out) == KP_PROFILE_OK);
     assert((out.buttons & KP_BTN_TRIANGLE) != 0);
+}
+
+static void test_mouse_events_are_snapshot_scoped(void)
+{
+    KpInputSnapshot in = {0};
+    KpOutputState out;
+
+    in.mouse_dx = 2;
+    in.mouse_dy = -1;
+    in.wheel_y = 1;
+    assert(kp_mapper_map(&in, &KP_PROFILE_WARZONE_QWERTZ, &out) == KP_PROFILE_OK);
+    assert(out.rx == 8192 && out.ry == -4096);
+    assert((out.buttons & KP_BTN_TRIANGLE) != 0);
+
+    /* A fresh snapshot with no mouse event must not replay the prior event. */
+    memset(&in, 0, sizeof(in));
+    assert(kp_mapper_map(&in, &KP_PROFILE_WARZONE_QWERTZ, &out) == KP_PROFILE_OK);
+    assert(out.rx == 0 && out.ry == 0);
+    assert((out.buttons & KP_BTN_TRIANGLE) == 0);
 }
 
 static void test_mouse_clamp_and_inversion(void)
@@ -142,10 +184,12 @@ int main(void)
     test_neutral_state();
     test_wasd_and_diagonal();
     test_profile_bindings();
+    test_arrow_keys_map_to_dpad();
     test_mouse_look_and_wheel();
+    test_mouse_events_are_snapshot_scoped();
     test_mouse_clamp_and_inversion();
     test_custom_profile_is_game_agnostic();
     test_invalid_profile_is_rejected_and_output_neutralized();
-    puts("KairoPad host tests: all tests passed");
+    puts("KairoPad mapper tests: all tests passed");
     return 0;
 }
