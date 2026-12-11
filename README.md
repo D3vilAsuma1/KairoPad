@@ -100,3 +100,19 @@ Compatibility is title- and firmware-dependent. The current user-reported four-h
 ## License
 
 KairoPad original source files are provided under the MIT License. See [`LICENSE`](LICENSE) and [`THIRD_PARTY.md`](THIRD_PARTY.md) for third-party notices and build dependency information.
+
+## 🌍 Community
+
+Join the official **KairoPad Discord Community**!
+
+Connect with other users, get support, report bugs, share ideas and follow the latest project updates.
+
+[💙 Join the KairoPad Discord Server](https://discord.gg/f9UdUgwbGm)
+
+🇩🇪 **German:** Our community welcomes German-speaking members.
+
+🇬🇧 **English:** English-speaking members are equally welcome.
+
+Both languages are equally supported in our community.
+
+**KairoPad – Play. Map. Enjoy.**
